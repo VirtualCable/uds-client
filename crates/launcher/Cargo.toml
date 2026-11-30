@@ -40,3 +40,5 @@ sys-locale = { workspace = true }
 flume = { workspace = true }
 
 [build-dependencies]
+[target.'cfg(windows)'.build-dependencies]
+builder = { path = "../builder" }
