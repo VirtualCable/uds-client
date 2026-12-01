@@ -11,7 +11,7 @@ use aes_gcm::{
 };
 use base64::{Engine as _, engine::general_purpose};
 
-use crypt::consts::{CIPHERTEXT_SIZE, PRIVATE_KEY_SIZE};
+use crypt::consts::{CIPHERTEXT_SIZE, PRIVATE_KEY_SIZE, TICKET_SUITE};
 use crypt::{
     kem::{CipherText, PrivateKey, decapsulate},
     secrets::derive_tunnel_material,
@@ -39,6 +39,14 @@ impl BrokerTicket {
         ticket_id: &str,
         kem_private_key: &[u8; PRIVATE_KEY_SIZE],
     ) -> Result<serde_json::Value> {
+        // Fail closed on unknown suite tags before touching any key material.
+        if self.algorithm != TICKET_SUITE {
+            return Err(anyhow::format_err!(
+                "Unsupported encryption algorithm: {}",
+                self.algorithm
+            ));
+        }
+
         let kem_private_key = PrivateKey::from(kem_private_key);
 
         // Extract shared_secret from KEM ciphertext
