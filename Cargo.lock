@@ -2017,7 +2017,7 @@ dependencies = [
 [[package]]
 name = "freerdp-sys"
 version = "5.0.0"
-source = "git+https://github.com/VirtualCable/freerdp-integration.git?branch=v5.0#86fa610da6b22223b488967b6a3334b065d8280b"
+source = "git+https://github.com/VirtualCable/freerdp-integration.git?branch=v5.0#33cef49054386dc3ffaf13bc9a6b5d5b37ef7869"
 dependencies = [
  "bindgen 0.73.2",
  "cc",
@@ -5134,7 +5134,7 @@ dependencies = [
 [[package]]
 name = "rdp"
 version = "5.0.0"
-source = "git+https://github.com/VirtualCable/freerdp-integration.git?branch=v5.0#86fa610da6b22223b488967b6a3334b065d8280b"
+source = "git+https://github.com/VirtualCable/freerdp-integration.git?branch=v5.0#33cef49054386dc3ffaf13bc9a6b5d5b37ef7869"
 dependencies = [
  "anyhow",
  "bitflags 2.13.2",
