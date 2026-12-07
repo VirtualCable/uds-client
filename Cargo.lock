@@ -835,9 +835,9 @@ dependencies = [
 
 [[package]]
 name = "cc"
-version = "1.12.0"
+version = "1.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "95e45cf2980b2d467be49a9ed942c9179b701063a7ca3d037de7ee9bd67f8d66"
+checksum = "53b4e5299ae8fd0d9e848f3efafd5b4feed729b8c731df9d62375cb1efdc3f4e"
 dependencies = [
  "find-msvc-tools",
  "jobserver",
@@ -886,7 +886,7 @@ dependencies = [
 [[package]]
 name = "channels"
 version = "1.0.0"
-source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#fd3b4298e056548b4c1fe2f619e4814a8932b1d5"
+source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#2f506531f1136c1bc4dfdc3f67580803d6179355"
 dependencies = [
  "anyhow",
  "client",
@@ -965,7 +965,7 @@ dependencies = [
 [[package]]
 name = "client"
 version = "1.0.0"
-source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#fd3b4298e056548b4c1fe2f619e4814a8932b1d5"
+source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#2f506531f1136c1bc4dfdc3f67580803d6179355"
 dependencies = [
  "anyhow",
  "codec",
@@ -1058,7 +1058,7 @@ dependencies = [
 [[package]]
 name = "codec"
 version = "1.0.0"
-source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#fd3b4298e056548b4c1fe2f619e4814a8932b1d5"
+source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#2f506531f1136c1bc4dfdc3f67580803d6179355"
 dependencies = [
  "anyhow",
  "libloading",
@@ -1093,7 +1093,7 @@ version = "3.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "faf9468729b8cbcea668e36183cb69d317348c2e08e994829fb56ebfdfbaac34"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1495,9 +1495,9 @@ dependencies = [
 
 [[package]]
 name = "ctutils"
-version = "0.4.8"
+version = "0.4.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "261af4dc7a06ea8a527a8717d8cbba3417530d6ea14e1edb3de6b67806be474f"
+checksum = "46e5308b8efe0682b61acf9a49226e64aadfad52dfe9d6e21566550b0bc3ae13"
 dependencies = [
  "cmov",
 ]
@@ -1819,7 +1819,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1896,9 +1896,9 @@ dependencies = [
 
 [[package]]
 name = "find-msvc-tools"
-version = "0.1.16"
+version = "0.1.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3e44f110d1777dc6559a51e7d45083945ded4f1bf3305494350f693b6d20b9c8"
+checksum = "f35b0b9b788e7109a8eb0607f5c8a13495edee3ef8e246f60f0664a7cd25b277"
 
 [[package]]
 name = "fixedbitset"
@@ -2315,7 +2315,7 @@ dependencies = [
  "log",
  "presser",
  "thiserror 2.0.21",
- "windows 0.62.2",
+ "windows 0.59.0",
 ]
 
 [[package]]
@@ -2693,7 +2693,7 @@ dependencies = [
  "js-sys",
  "log",
  "wasm-bindgen",
- "windows-core 0.62.2",
+ "windows-core 0.59.0",
 ]
 
 [[package]]
@@ -3431,9 +3431,9 @@ dependencies = [
 
 [[package]]
 name = "memchr"
-version = "2.8.3"
+version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
+checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
 name = "memmap2"
@@ -4850,7 +4850,7 @@ dependencies = [
 [[package]]
 name = "protocol"
 version = "1.0.0"
-source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#fd3b4298e056548b4c1fe2f619e4814a8932b1d5"
+source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#2f506531f1136c1bc4dfdc3f67580803d6179355"
 dependencies = [
  "aes-gcm",
  "hkdf",
@@ -4944,7 +4944,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5419,7 +5419,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.4.15",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -5432,7 +5432,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5490,7 +5490,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5744,7 +5744,7 @@ dependencies = [
 [[package]]
 name = "server"
 version = "1.0.0"
-source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#fd3b4298e056548b4c1fe2f619e4814a8932b1d5"
+source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#2f506531f1136c1bc4dfdc3f67580803d6179355"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5766,7 +5766,7 @@ dependencies = [
 [[package]]
 name = "server-config"
 version = "1.0.0"
-source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#fd3b4298e056548b4c1fe2f619e4814a8932b1d5"
+source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#2f506531f1136c1bc4dfdc3f67580803d6179355"
 dependencies = [
  "anyhow",
  "getrandom 0.3.4",
@@ -5834,9 +5834,9 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "signal-hook-registry"
-version = "1.4.8"
+version = "1.4.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c4db69cba1110affc0e9f7bcd48bbf87b3f4fc7c61fc9155afd4c469eb3d6c1b"
+checksum = "e8688983a5d291cd2220e0f2823aa7b29a2c221ae7066b5815408ea3a3808a34"
 dependencies = [
  "errno",
  "libc",
@@ -6599,7 +6599,7 @@ dependencies = [
 [[package]]
 name = "transport"
 version = "1.0.0"
-source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#fd3b4298e056548b4c1fe2f619e4814a8932b1d5"
+source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#2f506531f1136c1bc4dfdc3f67580803d6179355"
 dependencies = [
  "async-trait",
  "getrandom 0.3.4",
@@ -6664,7 +6664,7 @@ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 [[package]]
 name = "uds-rp"
 version = "1.0.0"
-source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#fd3b4298e056548b4c1fe2f619e4814a8932b1d5"
+source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#2f506531f1136c1bc4dfdc3f67580803d6179355"
 dependencies = [
  "client",
  "codec",
@@ -6812,7 +6812,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 [[package]]
 name = "vpx-sys"
 version = "1.0.0"
-source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#fd3b4298e056548b4c1fe2f619e4814a8932b1d5"
+source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#2f506531f1136c1bc4dfdc3f67580803d6179355"
 dependencies = [
  "pkg-config",
  "vcpkg",
@@ -7276,7 +7276,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -7460,6 +7460,15 @@ name = "windows-sys"
 version = "0.52.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "282be5f36a8ce781fad8c8ae18fa3f9beff57ec1b52cb3de0789201425d9a33d"
+dependencies = [
+ "windows-targets 0.52.6",
+]
+
+[[package]]
+name = "windows-sys"
+version = "0.59.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1e38bc4d79ed67fd075bcc251a1c39b32a1776bbe92e5bef1f0bf1f8c531853b"
 dependencies = [
  "windows-targets 0.52.6",
 ]
