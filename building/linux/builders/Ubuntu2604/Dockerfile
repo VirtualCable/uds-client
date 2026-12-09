@@ -1,5 +1,5 @@
-# The CA bundle comes from a digest-pinned image. The snapshot is reached over HTTPS, so TLS must work before any
-# package is installed, and nothing is fetched from the live archive.
+# The CA bundle comes from a digest-pinned image. The archive is reached over HTTPS, so TLS must work before any
+# package is installed.
 FROM alpine@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS ca-bundle
 
 FROM ubuntu:26.04@sha256:19fcd1bf268f02b60aca3bd30bd8a6d9a11759a430e32921833e65f16d87348a
@@ -8,10 +8,10 @@ RUN printf '%s\n' 'Acquire::https::CaInfo "/usr/local/share/snapshot-ca.crt";' >
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-# Resolve packages from a fixed archive snapshot so clean builds get the same versions.
+# Resolve packages from the live Ubuntu archive: snapshot.ubuntu.com returned 503/404 during builds.
 RUN printf '%s\n' \
   'Types: deb' \
-  'URIs: https://snapshot.ubuntu.com/ubuntu/20261123T000000Z' \
+  'URIs: https://archive.ubuntu.com/ubuntu/' \
   'Suites: resolute resolute-updates resolute-security' \
   'Components: main universe' \
   'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' \
