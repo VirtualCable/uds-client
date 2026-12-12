@@ -5,9 +5,9 @@
 
 use std::sync::atomic::Ordering;
 
-use winit::event::WindowEvent;
+use winit::event::{KeyEvent, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
-use winit::keyboard::PhysicalKey;
+use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
 
 use shared::log;
 
@@ -15,12 +15,76 @@ use super::{AppHandler, RawKey};
 use crate::monitor;
 use crate::windows::rdp_window::RdpMode;
 
+/// Physical key extraction helper.
+fn physical_code(event: &KeyEvent) -> Option<KeyCode> {
+    match event.physical_key {
+        PhysicalKey::Code(code) => Some(code),
+        PhysicalKey::Unidentified(_) => None,
+    }
+}
+
+/// Resolves a winit key event to the `KeyCode` we should forward.
+///
+/// Physical positions are canonical (the remote applies its own layout),
+/// but only while the local stack reports them truthfully: nested/remote X
+/// servers (MobaXterm's Moba/X, x2go's nxagent, Xvnc, ...) reassign keycodes
+/// at the *keysym* level and the "physical" codes arrive mangled (arrows
+/// show up as Convert/NonConvert/Lang3 on Moba/X, lab-confirmed). Named
+/// keys are layout- and position-independent, so for them the logical key
+/// is the safer source; character keys still go by physical position so
+/// dead keys and layout-dependent symbols keep working.
+fn resolve_code(event: &KeyEvent) -> Option<KeyCode> {
+    if let Key::Named(named) = &event.logical_key {
+        let code = match named {
+            NamedKey::ArrowUp => KeyCode::ArrowUp,
+            NamedKey::ArrowDown => KeyCode::ArrowDown,
+            NamedKey::ArrowLeft => KeyCode::ArrowLeft,
+            NamedKey::ArrowRight => KeyCode::ArrowRight,
+            NamedKey::Home => KeyCode::Home,
+            NamedKey::End => KeyCode::End,
+            NamedKey::PageUp => KeyCode::PageUp,
+            NamedKey::PageDown => KeyCode::PageDown,
+            NamedKey::Insert => KeyCode::Insert,
+            NamedKey::Delete => KeyCode::Delete,
+            NamedKey::Enter => KeyCode::Enter,
+            NamedKey::Escape => KeyCode::Escape,
+            NamedKey::Tab => KeyCode::Tab,
+            NamedKey::Space => KeyCode::Space,
+            NamedKey::Backspace => KeyCode::Backspace,
+            NamedKey::CapsLock => KeyCode::CapsLock,
+            NamedKey::NumLock => KeyCode::NumLock,
+            NamedKey::ScrollLock => KeyCode::ScrollLock,
+            NamedKey::Pause => KeyCode::Pause,
+            NamedKey::PrintScreen => KeyCode::PrintScreen,
+            NamedKey::ContextMenu => KeyCode::ContextMenu,
+            NamedKey::F1 => KeyCode::F1,
+            NamedKey::F2 => KeyCode::F2,
+            NamedKey::F3 => KeyCode::F3,
+            NamedKey::F4 => KeyCode::F4,
+            NamedKey::F5 => KeyCode::F5,
+            NamedKey::F6 => KeyCode::F6,
+            NamedKey::F7 => KeyCode::F7,
+            NamedKey::F8 => KeyCode::F8,
+            NamedKey::F9 => KeyCode::F9,
+            NamedKey::F10 => KeyCode::F10,
+            NamedKey::F11 => KeyCode::F11,
+            NamedKey::F12 => KeyCode::F12,
+            // AltGr arrives from mangling X stacks (Moba/X, nxagent) as the
+            // ISO_Level3_Shift keysym even when the physical code is junk.
+            NamedKey::AltGraph => KeyCode::AltRight,
+            _ => return physical_code(event),
+        };
+        return Some(code);
+    }
+    physical_code(event)
+}
+
 impl AppHandler {
     pub(crate) fn handle_keyboard(&mut self, el: &ActiveEventLoop, event: &WindowEvent) -> bool {
         let WindowEvent::KeyboardInput { event: key_ev, .. } = event else {
             return false;
         };
-        let PhysicalKey::Code(code) = key_ev.physical_key else {
+        let Some(code) = resolve_code(key_ev) else {
             return false;
         };
 

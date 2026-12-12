@@ -109,6 +109,12 @@ pub struct UrpState {
     pub spool_reply: Option<oneshot::Receiver<DialogResult>>,
     altgr: AltGr,
     lctrl_held: bool,
+    /// Non-Windows stacks emulating Windows-style AltGr (Moba/X): timestamp
+    /// of the last LCtrl down, to spot the fake Ctrl that precedes AltGr.
+    last_lctrl_down: Option<Instant>,
+    /// True when we released a fake LCtrl on AltGr down and must swallow
+    /// its matching key-up (non-Windows clients only).
+    fake_ctrl_suppressed: bool,
     clipboard: Option<channels::clipboard::ClipboardHandle>,
     clipboard_suppress: Arc<Mutex<Option<String>>>,
     /// Local device consent (§18.78): the redirection toggles the user
@@ -298,38 +304,79 @@ fn handle_urp_event(state: &mut UrpState, event: ClientEvent) -> UrpAction {
 
 impl UrpState {
     /// Drains the local key queue, translating to protocol input with the
-    /// AltGr↔LCtrl pairing (Windows sends a fake LCtrl around AltGr).
+    /// AltGr↔LCtrl pairing (Windows sends a fake LCtrl around AltGr; that
+    /// pairing exists only there — see the non-Windows branch).
     fn drain_keys(&mut self) {
         while let Ok(raw) = self.keys_rx.try_recv() {
             let Some((scancode, extended)) = urp_scancode(&raw.keycode) else {
                 continue;
             };
             let now = Instant::now();
-            match raw.keycode {
-                KeyCode::ControlLeft => {
-                    if raw.pressed {
-                        self.altgr.ctrl_down(now);
+            if cfg!(windows) {
+                match raw.keycode {
+                    KeyCode::ControlLeft => {
+                        if raw.pressed {
+                            self.altgr.ctrl_down(now);
+                            self.lctrl_held = true;
+                        } else {
+                            self.lctrl_held = false;
+                            self.altgr.ctrl_up();
+                        }
+                    }
+                    KeyCode::AltRight if raw.pressed => {
+                        if matches!(
+                            self.altgr.altgr_down(now, self.lctrl_held),
+                            CtrlAction::Press
+                        ) {
+                            let _ = self
+                                .commands
+                                .try_send(ClientCommand::Input(InputMessage::Key {
+                                    down: true,
+                                    scancode: 0x1D, // LControl
+                                    extended: false,
+                                }));
+                        }
+                    }
+                    _ => {}
+                }
+            } else {
+                match raw.keycode {
+                    KeyCode::ControlLeft if raw.pressed => {
                         self.lctrl_held = true;
-                    } else {
+                        self.last_lctrl_down = Some(now);
+                    }
+                    KeyCode::ControlLeft => {
                         self.lctrl_held = false;
-                        self.altgr.ctrl_up();
+                        self.last_lctrl_down = None;
+                        if self.fake_ctrl_suppressed {
+                            // Key-up of the Moba/X fake Ctrl already released.
+                            self.fake_ctrl_suppressed = false;
+                            continue;
+                        }
                     }
-                }
-                KeyCode::AltRight if raw.pressed => {
-                    if matches!(
-                        self.altgr.altgr_down(now, self.lctrl_held),
-                        CtrlAction::Press
-                    ) {
-                        let _ = self
-                            .commands
-                            .try_send(ClientCommand::Input(InputMessage::Key {
-                                down: true,
-                                scancode: 0x1D, // LControl
-                                extended: false,
-                            }));
+                    KeyCode::AltRight if raw.pressed => {
+                        // Stacks like Moba/X emulate Windows-style AltGr: a
+                        // real LCtrl down lands milliseconds before the AltGr.
+                        // Release that fake Ctrl remotely and swallow its
+                        // key-up later; injecting Ctrl here would turn every
+                        // AltGr chord into Ctrl+Alt+key (no @ on es layouts).
+                        if self
+                            .last_lctrl_down
+                            .is_some_and(|t| now.duration_since(t) <= std::time::Duration::from_millis(100))
+                            && self.lctrl_held
+                        {
+                            let _ = self
+                                .commands
+                                .try_send(ClientCommand::Input(InputMessage::Key {
+                                    down: false,
+                                    scancode: 0x1D, // LControl
+                                    extended: false,
+                                }));
+                            self.fake_ctrl_suppressed = true;
+                        }
                     }
+                    _ => {}
                 }
-                _ => {}
             }
             let _ = self
                 .commands
@@ -338,7 +385,8 @@ impl UrpState {
                     scancode,
                     extended,
                 }));
-            if raw.keycode == KeyCode::AltRight
+            if cfg!(windows)
+                && raw.keycode == KeyCode::AltRight
                 && !raw.pressed
                 && matches!(self.altgr.altgr_up(), CtrlAction::Release)
             {
@@ -701,6 +749,8 @@ impl AppHandler {
             spool_reply: None,
             altgr: AltGr::default(),
             lctrl_held: false,
+            last_lctrl_down: None,
+            fake_ctrl_suppressed: false,
             clipboard,
             clipboard_suppress,
             webcam_allowed: settings.redirections.webcam,
