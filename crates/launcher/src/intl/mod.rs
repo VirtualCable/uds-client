@@ -15,6 +15,8 @@ pub mod macros;
 #[folder = "locales"]
 struct Locales;
 
+const FALLBACK_CATALOG: &str = "en/LC_MESSAGES/udslauncher.mo";
+
 fn normalize_lang(lang: &str) -> &str {
     match lang {
         "zh" | "zh-CN" | "zh_Hans" => "zh_CN", // Simplified
@@ -34,8 +36,7 @@ pub static CATALOG: LazyLock<Catalog> = LazyLock::new(|| {
         Catalog::parse(file.data.as_ref()).expect("failed to parse catalog")
     } else {
         // Fallback to English
-        let fallback = "en/LC_MESSAGES/myapp.mo";
-        let file = Locales::get(fallback).expect("no fallback catalog found");
+        let file = Locales::get(FALLBACK_CATALOG).expect("no fallback catalog found");
         Catalog::parse(file.data.as_ref()).expect("failed to parse fallback catalog")
     }
 });
@@ -74,5 +75,11 @@ mod tests {
     #[test]
     fn empty_passthrough() {
         assert_eq!(normalize_lang(""), "");
+    }
+
+    #[test]
+    fn fallback_catalog_is_embedded_and_parses() {
+        let file = Locales::get(FALLBACK_CATALOG).expect("fallback catalog embedded");
+        assert!(Catalog::parse(file.data.as_ref()).is_ok());
     }
 }
