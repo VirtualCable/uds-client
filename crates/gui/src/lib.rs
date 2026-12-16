@@ -2,6 +2,7 @@
 // Copyright (c) 2026, Virtual Cable S.L.
 // All rights reserved.
 // Authors: Adolfo Gómez, dkmaster at dkmon dot com
+// Authors: Andres Schumann, aschumann at virtualcable dot es
 
 extern crate rdp;
 
@@ -142,11 +143,12 @@ impl AppHandler {
     }
 
     fn tick_animations(&mut self) {
-        if let Some(ref mut u) = self.urp
-            && !u.desktop_ready
-        {
-            u.connecting_anim += 0.3;
-            u.window.request_redraw();
+        if let Some(ref mut u) = self.urp {
+            let retry = std::mem::take(&mut u.retry_pending);
+            if !u.desktop_ready || retry {
+                u.connecting_anim += 0.3;
+                u.window.request_redraw();
+            }
         }
         if let Some(ref mut p) = self.progress {
             p.animation_time += 0.3;

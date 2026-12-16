@@ -2,6 +2,7 @@
 // Copyright (c) 2026, Virtual Cable S.L.
 // All rights reserved.
 // Authors: Adolfo Gómez, dkmaster at dkmon dot com
+// Authors: Andres Schumann, aschumann at virtualcable dot es
 
 mod cursor;
 mod gdi;
@@ -242,6 +243,7 @@ impl WgpuRenderer {
     /// cursor is the two-pass XOR sprite (protocol §10) and `viewport`, when
     /// set, constrains the desktop quad to that surface-pixel rect
     /// (letterboxing when the remote image is not scaled to the window).
+    /// Returns false when the frame did not reach the screen.
     #[allow(clippy::too_many_arguments)]
     pub fn render_urp(
         &mut self,
@@ -253,10 +255,10 @@ impl WgpuRenderer {
         cursor: Option<&CursorDraw<'_>>,
         rects: Option<&[(u32, u32, u32, u32)]>,
         viewport: Option<(f32, f32, f32, f32)>,
-    ) {
+    ) -> bool {
         self.render_frame(
             rgba, sw, sh, overlays, sections, None, cursor, rects, viewport,
-        );
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -271,12 +273,12 @@ impl WgpuRenderer {
         xor_cursor: Option<&CursorDraw<'_>>,
         rects: Option<&[(u32, u32, u32, u32)]>,
         viewport: Option<(f32, f32, f32, f32)>,
-    ) {
+    ) -> bool {
         let g = gpu();
         let sw = sw.min(g.max_texture_size);
         let sh = sh.min(g.max_texture_size);
         if sw == 0 || sh == 0 {
-            return;
+            return false;
         }
 
         let output = match self.surface.get_current_texture() {
@@ -285,11 +287,11 @@ impl WgpuRenderer {
             e if needs_configure(&e) => {
                 // reconfigure() skips an unchanged size, so an outdated surface would never recover
                 self.surface.configure(&g.device, &self.config);
-                return;
+                return false;
             }
             e => {
                 shared::log::error!("Surface error: {e:?}");
-                return;
+                return false;
             }
         };
         let view = output
@@ -350,6 +352,7 @@ impl WgpuRenderer {
         g.queue.submit(std::iter::once(enc.finish()));
         self._window.pre_present_notify();
         g.queue.present(output);
+        true
     }
 
     pub fn reconfigure(&mut self, w: u32, h: u32) {

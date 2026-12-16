@@ -56,6 +56,8 @@ const CONNECTING_TEXT: &str = "Connecting to the virtual machine...";
 /// size is requested again every `RESTORE_SIZE_INTERVAL` for at most `RESTORE_SIZE_TIMEOUT`.
 const RESTORE_SIZE_TIMEOUT: Duration = Duration::from_secs(1);
 const RESTORE_SIZE_INTERVAL: Duration = Duration::from_millis(50);
+/// Presentations repeated for a frame that did not reach the screen.
+const PRESENT_RETRIES: u8 = 3;
 
 #[derive(Clone, Copy)]
 struct RestoreAttempt {
@@ -97,6 +99,18 @@ pub struct UrpState {
     /// False until the server announces the primary display; until then the
     /// window shows a connecting message instead of an empty canvas.
     pub desktop_ready: bool,
+    /// Whether a session frame has reached the screen; until then the connecting screen is up.
+    session_presented: bool,
+    /// Presentations still allowed for a frame that did not reach the screen.
+    retries_left: u8,
+    /// Whether the event loop should present again soon.
+    pub retry_pending: bool,
+    /// Window size of the frame on screen; the bar on screen is valid only at this size.
+    presented_size: (u32, u32),
+    /// Scale factor of the frame on screen.
+    presented_scale: f64,
+    /// Whether the frame on screen drew the remote cursor.
+    remote_cursor_on_screen: bool,
     /// Line shown under the logo while connecting; the server's progress updates replace it.
     pub connecting_text: String,
     /// Phase of the connecting animation (waves move while it is not ready).
@@ -251,13 +265,16 @@ fn handle_urp_event(state: &mut UrpState, event: ClientEvent) -> UrpAction {
                 state.desktop_size = (width, height);
                 state.desktop_ready = true;
                 state.window.set_title("UDS Remote Desktop");
-                state.refresh_pointer();
             }
             UrpAction::Continue
         }
-        ClientEvent::FrameDirty { .. } => UrpAction::Continue,
+        ClientEvent::FrameDirty { .. } => {
+            state.reset_present_retries();
+            UrpAction::Continue
+        }
         ClientEvent::CursorVisibility { visible } => {
             state.cursor_visible = visible;
+            state.reset_present_retries();
             UrpAction::Continue
         }
         ClientEvent::CursorShape {
@@ -273,6 +290,7 @@ fn handle_urp_event(state: &mut UrpState, event: ClientEvent) -> UrpAction {
                     .renderer
                     .make_cursor_sprite(width, height, hot_x, hot_y, &rgba, &xor_mask),
             );
+            state.reset_present_retries();
             UrpAction::Continue
         }
         ClientEvent::ClipboardData { text } => {
@@ -585,6 +603,17 @@ impl UrpState {
         self.refresh_pointer();
     }
 
+    /// Presents a frame again when it did not reach the screen, at most `PRESENT_RETRIES` times.
+    fn note_presented(&mut self, presented: bool) {
+        if presented {
+            self.retries_left = PRESENT_RETRIES;
+            self.retry_pending = false;
+        } else {
+            self.retry_pending = self.retries_left > 0;
+            self.retries_left = self.retries_left.saturating_sub(1);
+        }
+    }
+
     pub(crate) fn topbar_hide(&mut self) {
         if self.topbar.hide() {
             self.window.request_redraw();
@@ -598,15 +627,7 @@ impl UrpState {
         button: MouseButton,
         pressed: bool,
     ) -> ButtonOutcome {
-        let size = self.window.inner_size();
-        self.topbar.on_button(
-            self.pointer,
-            size.width,
-            self.window.scale_factor(),
-            device,
-            button,
-            pressed,
-        )
+        self.topbar.on_button(self.pointer, device, button, pressed)
     }
 
     /// Returns false when the session must end.
@@ -626,20 +647,41 @@ impl UrpState {
     /// The system pointer shows on the connecting screen and over the bar; in the
     /// session the remote cursor is drawn everywhere else.
     pub(crate) fn refresh_pointer(&mut self) {
-        let visible = self.pointer_over_bar() || (self.fullscreen && !self.desktop_ready);
+        let remote_cursor_missing = self.cursor_visible && !self.remote_cursor_on_screen;
+        let system_cursor_over_bar = self.pointer_over_bar() && !self.remote_cursor_on_screen;
+        let visible = system_cursor_over_bar
+            || (self.fullscreen && (!self.session_presented || remote_cursor_missing));
         if visible != self.os_cursor_visible {
             self.os_cursor_visible = visible;
             self.window.set_cursor_visible(visible);
         }
     }
 
-    fn pointer_over_bar(&self) -> bool {
-        if !self.topbar.is_visible() {
-            return false;
-        }
+    pub(crate) fn pointer_over_bar(&self) -> bool {
+        self.topbar.covers(self.pointer)
+    }
+
+    /// The bar on screen was drawn at the window's current size. After a resize it is stale
+    /// until the next frame reaches the screen.
+    fn bar_on_screen_is_current(&self) -> bool {
         let size = self.window.inner_size();
-        self.topbar
-            .covers(self.pointer, size.width, self.window.scale_factor())
+        (size.width, size.height) == self.presented_size
+            && (self.window.scale_factor() - self.presented_scale).abs() < f64::EPSILON
+    }
+
+    /// After a resize the bar on screen is stale: it takes no actions until a frame reaches
+    /// the screen at the new size, and presses on it are swallowed meanwhile.
+    pub(crate) fn sync_bar_with_size(&mut self) {
+        if !self.bar_on_screen_is_current() {
+            self.topbar.invalidate();
+            self.window.request_redraw();
+            self.refresh_pointer();
+        }
+    }
+
+    /// A new invalidation gets a full budget of presentation retries.
+    pub(crate) fn reset_present_retries(&mut self) {
+        self.retries_left = PRESENT_RETRIES;
     }
 
     /// Sends the current pointer position to the server.
@@ -713,8 +755,17 @@ impl UrpState {
             .topbar
             .render(w, self.window.scale_factor(), &mut sections);
         overlays.extend(bar.iter().map(BarImage::overlay));
-        self.renderer
+        let presented = self
+            .renderer
             .render_urp(&[], w, h, &overlays, &sections, None, None, None);
+        if presented {
+            self.topbar.frame_presented(bar.as_ref());
+            self.presented_size = (size.width, size.height);
+            self.presented_scale = self.window.scale_factor();
+            self.remote_cursor_on_screen = false;
+        }
+        self.note_presented(presented);
+        self.refresh_pointer();
     }
 
     /// Renders one frame: uploads pending damage from the shared framebuffer
@@ -756,14 +807,6 @@ impl UrpState {
 
         let size = self.window.inner_size();
         let dest = dest_rect((size.width, size.height));
-        let cursor = if self.cursor_visible && !self.pointer_over_bar() {
-            self.cursor
-                .as_ref()
-                .and_then(|sprite| sprite.draw_at(self.pointer, dest, (w, h)))
-        } else {
-            None
-        };
-
         let mut sections = Vec::new();
         if self.secure_desktop {
             sections.push(
@@ -779,11 +822,22 @@ impl UrpState {
             );
         }
 
+        // The bar is rendered first: whether it is in this frame decides whether the remote
+        // cursor is drawn under it.
         let bar = self
             .topbar
             .render(size.width, self.window.scale_factor(), &mut sections);
+        let over_bar = bar.as_ref().is_some_and(|image| image.covers(self.pointer));
+        let cursor = if self.cursor_visible && !over_bar {
+            self.cursor
+                .as_ref()
+                .and_then(|sprite| sprite.draw_at(self.pointer, dest, (w, h)))
+        } else {
+            None
+        };
+        let drawn_cursor = cursor.is_some();
         let overlays: Vec<OverlayParams<'_>> = bar.iter().map(BarImage::overlay).collect();
-        self.renderer.render_urp(
+        let presented = self.renderer.render_urp(
             &[],
             w,
             h,
@@ -793,6 +847,15 @@ impl UrpState {
             None,
             Some(dest),
         );
+        if presented {
+            self.topbar.frame_presented(bar.as_ref());
+            self.session_presented = true;
+            self.presented_size = (size.width, size.height);
+            self.presented_scale = self.window.scale_factor();
+            self.remote_cursor_on_screen = drawn_cursor;
+        }
+        self.note_presented(presented);
+        self.refresh_pointer();
     }
 }
 
@@ -956,6 +1019,12 @@ impl AppHandler {
             keys_rx: self.keys_rx.clone(),
             desktop_size: (remote_w, remote_h),
             desktop_ready: false,
+            session_presented: false,
+            retries_left: PRESENT_RETRIES,
+            retry_pending: false,
+            presented_size: (0, 0),
+            presented_scale: 0.0,
+            remote_cursor_on_screen: false,
             connecting_text: CONNECTING_TEXT.to_string(),
             connecting_anim: 0.0,
             connecting_waves: connecting_waves(),
