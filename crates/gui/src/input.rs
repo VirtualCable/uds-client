@@ -376,6 +376,17 @@ impl AppHandler {
 
         let Some(s) = &mut self.urp else { return true };
         s.sync_fullscreen();
+        s.reset_present_retries();
+        if matches!(
+            event,
+            WindowEvent::Resized(_)
+                | WindowEvent::ScaleFactorChanged { .. }
+                | WindowEvent::CursorMoved { .. }
+                | WindowEvent::MouseInput { .. }
+                | WindowEvent::MouseWheel { .. }
+        ) {
+            s.sync_bar_with_size();
+        }
         match event {
             WindowEvent::CloseRequested => return false,
             WindowEvent::Resized(_) => {
@@ -419,6 +430,9 @@ impl AppHandler {
                 ));
             }
             WindowEvent::MouseWheel { delta, .. } => {
+                if s.pointer_over_bar() {
+                    return true;
+                }
                 let (v, h) = match delta {
                     winit::event::MouseScrollDelta::LineDelta(x, y) => (*y, *x),
                     winit::event::MouseScrollDelta::PixelDelta(pos) => {

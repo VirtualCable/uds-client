@@ -47,6 +47,14 @@ pub enum ButtonOutcome {
 #[derive(Debug, Default)]
 pub struct TopBar {
     visible: bool,
+    /// Where the bar was last drawn on screen, if it was. Clicks count on the bar only
+    /// inside this geometry, so they match what the user sees while a new frame is
+    /// pending or the window has changed size.
+    shown: Option<Layout>,
+    /// Set when the window changed size or scale after `shown` was drawn. The bar is still
+    /// on screen, so presses on it are swallowed, but they trigger no action until a frame
+    /// reaches the screen again.
+    stale: bool,
     swallowed: Vec<(DeviceId, MouseButton)>,
 }
 
@@ -75,12 +83,21 @@ impl TopBar {
         std::mem::replace(&mut self.visible, false)
     }
 
-    pub fn is_visible(&self) -> bool {
-        self.visible
+    /// Records what the frame that reached the screen showed: the bar's geometry, or
+    /// None when that frame had no bar.
+    pub fn frame_presented(&mut self, bar: Option<&BarImage>) {
+        self.shown = bar.map(|image| image.layout);
+        self.stale = false;
     }
 
-    pub fn covers(&self, pos: (f64, f64), window_width: u32, scale: f64) -> bool {
-        self.visible && Layout::new(window_width, scale).contains(pos.0, pos.1)
+    /// The window changed size or scale since `shown` was drawn.
+    pub fn invalidate(&mut self) {
+        self.stale = true;
+    }
+
+    pub fn covers(&self, pos: (f64, f64)) -> bool {
+        self.shown
+            .is_some_and(|layout| layout.contains(pos.0, pos.1))
     }
 
     /// A press on the bar is swallowed together with the release of the same
@@ -89,8 +106,6 @@ impl TopBar {
     pub fn on_button(
         &mut self,
         pos: (f64, f64),
-        window_width: u32,
-        scale: f64,
         device: DeviceId,
         button: MouseButton,
         pressed: bool,
@@ -106,11 +121,16 @@ impl TopBar {
             };
         }
         self.swallowed.retain(|&held| held != press);
-        let layout = Layout::new(window_width, scale);
-        if !self.visible || !layout.contains(pos.0, pos.1) {
+        let Some(layout) = self.shown else {
+            return ButtonOutcome::Session;
+        };
+        if !layout.contains(pos.0, pos.1) {
             return ButtonOutcome::Session;
         }
         self.swallowed.push(press);
+        if self.stale {
+            return ButtonOutcome::Consumed;
+        }
         match layout.control_at(pos.0, pos.1) {
             Some(action) if button == MouseButton::Left => ButtonOutcome::Action(action),
             _ => ButtonOutcome::Consumed,
@@ -147,15 +167,18 @@ impl TopBar {
             width: layout.width,
             height: layout.height,
             x: layout.left,
+            layout,
         })
     }
 }
 
+/// The bar's pixels and where they go on the window.
 pub struct BarImage {
     rgba: Vec<u8>,
     width: u32,
     height: u32,
     x: f64,
+    layout: Layout,
 }
 
 impl BarImage {
@@ -168,6 +191,11 @@ impl BarImage {
             y: 0.0,
             scale: 1.0,
         }
+    }
+
+    /// Whether the bar in this frame is under the point.
+    pub fn covers(&self, pos: (f64, f64)) -> bool {
+        self.layout.contains(pos.0, pos.1)
     }
 }
 
@@ -322,9 +350,12 @@ mod tests {
 
     const WIDTH: u32 = 1920;
 
+    /// A bar that is on screen: shown at the top centre and presented.
     fn shown() -> TopBar {
         let mut bar = TopBar::default();
         bar.pointer_moved((960.0, 2.0), WIDTH, 1.0, true);
+        let frame = bar.render(WIDTH, 1.0, &mut Vec::new());
+        bar.frame_presented(frame.as_ref());
         bar
     }
 
@@ -406,15 +437,15 @@ mod tests {
         let mut bar = shown();
         let (x, y) = centre_of(BarAction::Close, 1.0);
         assert_eq!(
-            bar.on_button((x, y), WIDTH, 1.0, device(), MouseButton::Left, true),
+            bar.on_button((x, y), device(), MouseButton::Left, true),
             ButtonOutcome::Action(BarAction::Close)
         );
         assert_eq!(
-            bar.on_button((x, y), WIDTH, 1.0, device(), MouseButton::Left, false),
+            bar.on_button((x, y), device(), MouseButton::Left, false),
             ButtonOutcome::Consumed
         );
         assert_eq!(
-            bar.on_button((x, y), WIDTH, 1.0, device(), MouseButton::Left, false),
+            bar.on_button((x, y), device(), MouseButton::Left, false),
             ButtonOutcome::Session
         );
     }
@@ -424,11 +455,11 @@ mod tests {
         let mut bar = shown();
         let title = title_point();
         assert_eq!(
-            bar.on_button(title, WIDTH, 1.0, device(), MouseButton::Left, true),
+            bar.on_button(title, device(), MouseButton::Left, true),
             ButtonOutcome::Consumed
         );
         assert_eq!(
-            bar.on_button(title, WIDTH, 1.0, device(), MouseButton::Left, false),
+            bar.on_button(title, device(), MouseButton::Left, false),
             ButtonOutcome::Consumed
         );
     }
@@ -437,25 +468,11 @@ mod tests {
     fn presses_off_the_bar_go_to_the_session() {
         let mut bar = shown();
         assert_eq!(
-            bar.on_button(
-                (100.0, 300.0),
-                WIDTH,
-                1.0,
-                device(),
-                MouseButton::Left,
-                true
-            ),
+            bar.on_button((100.0, 300.0), device(), MouseButton::Left, true),
             ButtonOutcome::Session
         );
         assert_eq!(
-            bar.on_button(
-                (100.0, 300.0),
-                WIDTH,
-                1.0,
-                device(),
-                MouseButton::Left,
-                false
-            ),
+            bar.on_button((100.0, 300.0), device(), MouseButton::Left, false),
             ButtonOutcome::Session
         );
     }
@@ -463,27 +480,13 @@ mod tests {
     #[test]
     fn a_press_off_the_bar_clears_a_release_lost_after_a_press_on_it() {
         let mut bar = shown();
-        bar.on_button(title_point(), WIDTH, 1.0, device(), MouseButton::Left, true);
+        bar.on_button(title_point(), device(), MouseButton::Left, true);
         assert_eq!(
-            bar.on_button(
-                (100.0, 300.0),
-                WIDTH,
-                1.0,
-                device(),
-                MouseButton::Left,
-                true
-            ),
+            bar.on_button((100.0, 300.0), device(), MouseButton::Left, true),
             ButtonOutcome::Session
         );
         assert_eq!(
-            bar.on_button(
-                (100.0, 300.0),
-                WIDTH,
-                1.0,
-                device(),
-                MouseButton::Left,
-                false
-            ),
+            bar.on_button((100.0, 300.0), device(), MouseButton::Left, false),
             ButtonOutcome::Session
         );
     }
@@ -493,26 +496,19 @@ mod tests {
         let mut bar = shown();
         let title = title_point();
         assert_eq!(
-            bar.on_button(
-                (100.0, 300.0),
-                WIDTH,
-                1.0,
-                device(),
-                MouseButton::Left,
-                true
-            ),
+            bar.on_button((100.0, 300.0), device(), MouseButton::Left, true),
             ButtonOutcome::Session
         );
         assert_eq!(
-            bar.on_button(title, WIDTH, 1.0, device(), MouseButton::Right, true),
+            bar.on_button(title, device(), MouseButton::Right, true),
             ButtonOutcome::Consumed
         );
         assert_eq!(
-            bar.on_button(title, WIDTH, 1.0, device(), MouseButton::Left, false),
+            bar.on_button(title, device(), MouseButton::Left, false),
             ButtonOutcome::Session
         );
         assert_eq!(
-            bar.on_button(title, WIDTH, 1.0, device(), MouseButton::Right, false),
+            bar.on_button(title, device(), MouseButton::Right, false),
             ButtonOutcome::Consumed
         );
     }
@@ -522,7 +518,69 @@ mod tests {
         let mut bar = TopBar::default();
         let (x, y) = centre_of(BarAction::Close, 1.0);
         assert_eq!(
-            bar.on_button((x, y), WIDTH, 1.0, device(), MouseButton::Left, true),
+            bar.on_button((x, y), device(), MouseButton::Left, true),
+            ButtonOutcome::Session
+        );
+    }
+
+    #[test]
+    fn a_press_before_the_bar_is_presented_goes_to_the_session() {
+        let mut bar = TopBar::default();
+        bar.pointer_moved((960.0, 2.0), WIDTH, 1.0, true);
+        let (x, y) = centre_of(BarAction::Close, 1.0);
+        assert_eq!(
+            bar.on_button((x, y), device(), MouseButton::Left, true),
+            ButtonOutcome::Session
+        );
+        let frame = bar.render(WIDTH, 1.0, &mut Vec::new());
+        bar.frame_presented(frame.as_ref());
+        assert_eq!(
+            bar.on_button((x, y), device(), MouseButton::Left, true),
+            ButtonOutcome::Action(BarAction::Close)
+        );
+    }
+
+    #[test]
+    fn a_bar_still_on_screen_takes_clicks_until_a_frame_without_it_is_presented() {
+        let mut bar = shown();
+        bar.pointer_moved((100.0, 300.0), WIDTH, 1.0, true);
+        let (x, y) = centre_of(BarAction::Close, 1.0);
+        assert!(bar.covers((x, y)));
+        assert_eq!(
+            bar.on_button((x, y), device(), MouseButton::Left, true),
+            ButtonOutcome::Action(BarAction::Close)
+        );
+    }
+
+    #[test]
+    fn a_press_on_a_stale_bar_is_swallowed_without_action() {
+        let mut bar = shown();
+        bar.invalidate();
+        let (x, y) = centre_of(BarAction::Close, 1.0);
+        assert_eq!(
+            bar.on_button((x, y), device(), MouseButton::Left, true),
+            ButtonOutcome::Consumed
+        );
+        assert_eq!(
+            bar.on_button((x, y), device(), MouseButton::Left, false),
+            ButtonOutcome::Consumed
+        );
+        bar.frame_presented(None);
+        assert_eq!(
+            bar.on_button((x, y), device(), MouseButton::Left, true),
+            ButtonOutcome::Session
+        );
+    }
+
+    #[test]
+    fn a_frame_without_the_bar_is_not_taken_for_the_bar_on_screen() {
+        let mut bar = shown();
+        assert!(bar.render(WIDTH, 0.0, &mut Vec::new()).is_none());
+        bar.frame_presented(None);
+        let (x, y) = centre_of(BarAction::Close, 1.0);
+        assert!(!bar.covers((x, y)));
+        assert_eq!(
+            bar.on_button((x, y), device(), MouseButton::Left, true),
             ButtonOutcome::Session
         );
     }
