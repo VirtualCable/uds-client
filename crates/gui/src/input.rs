@@ -2,6 +2,7 @@
 // Copyright (c) 2026, Virtual Cable S.L.
 // All rights reserved.
 // Authors: Adolfo Gómez, dkmaster at dkmon dot com
+// Authors: Andres Schumann, aschumann at virtualcable dot es
 
 use std::sync::atomic::Ordering;
 
@@ -14,6 +15,7 @@ use shared::log;
 use super::{AppHandler, RawKey};
 use crate::monitor;
 use crate::windows::rdp_window::RdpMode;
+use crate::windows::urp_window::ButtonOutcome;
 
 /// Physical key extraction helper.
 fn physical_code(event: &KeyEvent) -> Option<KeyCode> {
@@ -155,14 +157,7 @@ impl AppHandler {
 
     pub(crate) fn toggle_fullscreen(&mut self) {
         if let Some(s) = &mut self.urp {
-            let is_fs = s.fullscreen;
-            if is_fs {
-                s.window.set_fullscreen(None);
-            } else {
-                s.window
-                    .set_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
-            }
-            s.fullscreen = !is_fs;
+            s.request_fullscreen_toggle();
             return;
         }
         let Some(s) = &mut self.rdp else { return };
@@ -380,23 +375,34 @@ impl AppHandler {
         use uds_rp::core::{InputMessage, PointerButton};
 
         let Some(s) = &mut self.urp else { return true };
+        s.sync_fullscreen();
         match event {
             WindowEvent::CloseRequested => return false,
             WindowEvent::Resized(_) => {
                 if !s.window.is_minimized().unwrap_or(false) {
                     let phys = s.window.inner_size();
                     s.renderer.reconfigure(phys.width, phys.height);
+                    s.refresh_pointer();
                     s.window.request_redraw();
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
                 s.pointer = (position.x, position.y);
                 s.send_pointer_move();
+                s.topbar_pointer_moved();
                 s.window.request_redraw();
             }
+            WindowEvent::CursorLeft { .. } => s.topbar_hide(),
             WindowEvent::MouseInput {
-                state: btn, button, ..
+                device_id,
+                state: btn,
+                button,
             } => {
+                match s.topbar_button(*device_id, *button, btn.is_pressed()) {
+                    ButtonOutcome::Action(action) => return s.run_topbar_action(action),
+                    ButtonOutcome::Consumed => return true,
+                    ButtonOutcome::Session => {}
+                }
                 let button = match button {
                     winit::event::MouseButton::Left => PointerButton::Left,
                     winit::event::MouseButton::Right => PointerButton::Right,
@@ -437,6 +443,7 @@ impl AppHandler {
                 // AltGr ownership so a later AltGr does not release a Ctrl
                 // the user is physically holding again.
                 s.reset_altgr();
+                s.topbar_hide();
             }
             _ => {}
         }

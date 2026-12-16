@@ -2,6 +2,7 @@
 // Copyright (c) 2026, Virtual Cable S.L.
 // All rights reserved.
 // Authors: Adolfo Gómez, dkmaster at dkmon dot com
+// Authors: Andres Schumann, aschumann at virtualcable dot es
 
 //! URP (UDS Remote Protocol) session window: drives a
 //! `uds_rp::client::Session` from the launcher's winit loop, rendering the
@@ -16,7 +17,7 @@
 use std::net::ToSocketAddrs;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, RwLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use flume::Receiver;
@@ -28,6 +29,7 @@ use uds_rp::client::{
     SessionCredentials,
 };
 use uds_rp::core::InputMessage;
+use winit::event::{DeviceId, MouseButton};
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::KeyCode;
 
@@ -40,11 +42,26 @@ use crate::windows::dialog::{
 };
 use crate::{AppHandler, RawKey, WindowKind};
 
+mod topbar;
+
+pub(crate) use topbar::{BarAction, ButtonOutcome};
+use topbar::{BarImage, TopBar};
+
 /// Fallback remote resolution when the broker does not fix one and the
 /// monitor geometry cannot be determined.
 const DEFAULT_RESOLUTION: (u32, u32) = (1920, 1080);
 /// Connecting line shown before the server reports its first progress stage.
 const CONNECTING_TEXT: &str = "Connecting to the virtual machine...";
+/// The window manager may refuse the restored size until full screen is left, so the
+/// size is requested again every `RESTORE_SIZE_INTERVAL` for at most `RESTORE_SIZE_TIMEOUT`.
+const RESTORE_SIZE_TIMEOUT: Duration = Duration::from_secs(1);
+const RESTORE_SIZE_INTERVAL: Duration = Duration::from_millis(50);
+
+#[derive(Clone, Copy)]
+struct RestoreAttempt {
+    until: Instant,
+    next: Instant,
+}
 
 /// Local clipboard watcher callback: announces local clipboard text to the
 /// session, swallowing the echo of a text we just applied from the remote.
@@ -123,6 +140,13 @@ pub struct UrpState {
     /// the user never enabled is never granted.
     webcam_allowed: bool,
     smartcard_allowed: bool,
+    topbar: TopBar,
+    /// Full screen as the user asked for it; the window may not have caught up yet.
+    fullscreen_target: bool,
+    /// Restore to two thirds of the monitor in progress after leaving full screen.
+    restore: Option<RestoreAttempt>,
+    /// Whether the system pointer is shown; see `refresh_pointer`.
+    os_cursor_visible: bool,
 }
 
 /// Result of handling one session event.
@@ -131,6 +155,37 @@ pub enum UrpAction {
     Continue,
     /// End the session and exit the launcher.
     Disconnect,
+}
+
+/// Window size after leaving full screen: two thirds of the monitor, as the
+/// RDP client restores it, so the window fits on the screen. None when the
+/// monitor reports no size.
+#[must_use]
+pub fn restored_size(
+    monitor: winit::dpi::PhysicalSize<u32>,
+) -> Option<winit::dpi::PhysicalSize<u32>> {
+    let size = winit::dpi::PhysicalSize::new(monitor.width / 3 * 2, monitor.height / 3 * 2);
+    (size.width > 0 && size.height > 0).then_some(size)
+}
+
+/// Sizes a scaled window can report back differ by up to the scale factor, since
+/// the compositor rounds to logical pixels.
+fn within_scale_tolerance(
+    a: winit::dpi::PhysicalSize<u32>,
+    b: winit::dpi::PhysicalSize<u32>,
+    scale: f64,
+) -> bool {
+    let tolerance = scale_tolerance(scale);
+    a.width.abs_diff(b.width) <= tolerance && a.height.abs_diff(b.height) <= tolerance
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a scale factor is a small positive number"
+)]
+fn scale_tolerance(scale: f64) -> u32 {
+    scale.ceil() as u32
 }
 
 /// Surface-pixel rect the desktop image occupies: always the full window
@@ -196,6 +251,7 @@ fn handle_urp_event(state: &mut UrpState, event: ClientEvent) -> UrpAction {
                 state.desktop_size = (width, height);
                 state.desktop_ready = true;
                 state.window.set_title("UDS Remote Desktop");
+                state.refresh_pointer();
             }
             UrpAction::Continue
         }
@@ -436,6 +492,156 @@ impl UrpState {
         }
     }
 
+    pub(crate) fn request_fullscreen_toggle(&mut self) {
+        self.sync_fullscreen();
+        self.set_fullscreen(!self.fullscreen_target);
+    }
+
+    fn set_fullscreen(&mut self, on: bool) {
+        self.fullscreen_target = on;
+        if on {
+            self.restore = None;
+        }
+        let mode = on.then_some(winit::window::Fullscreen::Borderless(None));
+        self.window.set_fullscreen(mode);
+    }
+
+    /// Takes the full screen state from the window, which the compositor can change on
+    /// its own (the macOS green button, for one). Leaving full screen restores the
+    /// window to two thirds of the monitor.
+    pub(crate) fn sync_fullscreen(&mut self) {
+        let is_fullscreen = self.window.fullscreen().is_some();
+        if is_fullscreen != self.fullscreen {
+            self.fullscreen = is_fullscreen;
+            self.fullscreen_target = is_fullscreen;
+            self.topbar_hide();
+            if is_fullscreen {
+                self.restore = None;
+            } else {
+                let now = Instant::now();
+                self.restore = Some(RestoreAttempt {
+                    until: now + RESTORE_SIZE_TIMEOUT,
+                    next: now,
+                });
+            }
+            self.refresh_pointer();
+        }
+        self.retry_restore();
+    }
+
+    fn retry_restore(&mut self) {
+        let Some(attempt) = self.restore else {
+            return;
+        };
+        let now = Instant::now();
+        if now >= attempt.until {
+            self.restore = None;
+            return;
+        }
+        if now < attempt.next {
+            return;
+        }
+        if self.window.is_minimized().unwrap_or(false) {
+            self.restore = None;
+            return;
+        }
+        if self.window.is_maximized() {
+            // xfwm4 keeps the maximized state it set while the window was fullscreen. The
+            // restore must leave a normal window, so drop it now and request the size on the
+            // next tick, once the window manager has applied it.
+            self.window.set_maximized(false);
+            self.restore = Some(RestoreAttempt {
+                next: now + RESTORE_SIZE_INTERVAL,
+                ..attempt
+            });
+            return;
+        }
+        let Some(monitor) = self.window.current_monitor() else {
+            return;
+        };
+        let Some(size) = restored_size(monitor.size()) else {
+            self.restore = None;
+            return;
+        };
+        if within_scale_tolerance(self.window.inner_size(), size, self.window.scale_factor()) {
+            self.restore = None;
+            return;
+        }
+        let _ = self.window.request_inner_size(size);
+        let applied = self.window.inner_size();
+        self.renderer.reconfigure(applied.width, applied.height);
+        self.restore = Some(RestoreAttempt {
+            next: now + RESTORE_SIZE_INTERVAL,
+            ..attempt
+        });
+    }
+
+    pub(crate) fn topbar_pointer_moved(&mut self) {
+        if self.fullscreen {
+            let size = self.window.inner_size();
+            self.topbar
+                .pointer_moved(self.pointer, size.width, self.window.scale_factor(), true);
+        }
+        self.refresh_pointer();
+    }
+
+    pub(crate) fn topbar_hide(&mut self) {
+        if self.topbar.hide() {
+            self.window.request_redraw();
+        }
+        self.refresh_pointer();
+    }
+
+    pub(crate) fn topbar_button(
+        &mut self,
+        device: DeviceId,
+        button: MouseButton,
+        pressed: bool,
+    ) -> ButtonOutcome {
+        let size = self.window.inner_size();
+        self.topbar.on_button(
+            self.pointer,
+            size.width,
+            self.window.scale_factor(),
+            device,
+            button,
+            pressed,
+        )
+    }
+
+    /// Returns false when the session must end.
+    pub(crate) fn run_topbar_action(&mut self, action: BarAction) -> bool {
+        match action {
+            BarAction::Restore => self.set_fullscreen(false),
+            BarAction::Minimize => {
+                self.topbar_hide();
+                self.window.set_minimized(true);
+            }
+            BarAction::Close => return false,
+        }
+        self.window.request_redraw();
+        true
+    }
+
+    /// The system pointer shows on the connecting screen and over the bar; in the
+    /// session the remote cursor is drawn everywhere else.
+    pub(crate) fn refresh_pointer(&mut self) {
+        let visible = self.pointer_over_bar() || (self.fullscreen && !self.desktop_ready);
+        if visible != self.os_cursor_visible {
+            self.os_cursor_visible = visible;
+            self.window.set_cursor_visible(visible);
+        }
+    }
+
+    fn pointer_over_bar(&self) -> bool {
+        if !self.topbar.is_visible() {
+            return false;
+        }
+        let size = self.window.inner_size();
+        self.topbar
+            .covers(self.pointer, size.width, self.window.scale_factor())
+    }
+
     /// Sends the current pointer position to the server.
     pub(crate) fn send_pointer_move(&self) {
         let size = self.window.inner_size();
@@ -482,7 +688,7 @@ impl UrpState {
         let logo = &self.connecting_logo;
         let logo_x = (w as f32 - logo.width as f32) / 2.0;
         let logo_y = (h as f32 * 0.35 - logo.height as f32 / 2.0).max(0.0);
-        let overlays = [OverlayParams {
+        let mut overlays = vec![OverlayParams {
             rgba: &logo.rgba,
             width: logo.width,
             height: logo.height,
@@ -490,7 +696,7 @@ impl UrpState {
             y: logo_y,
             scale: 1.0,
         }];
-        let sections = vec![
+        let mut sections = vec![
             crate::wgpu_render::OwnedSection::default()
                 .with_layout(
                     wgpu_text::glyph_brush::Layout::default()
@@ -503,6 +709,10 @@ impl UrpState {
                     .with_color([0.85, 0.85, 0.9, 1.0]),
                 ),
         ];
+        let bar = self
+            .topbar
+            .render(w, self.window.scale_factor(), &mut sections);
+        overlays.extend(bar.iter().map(BarImage::overlay));
         self.renderer
             .render_urp(&[], w, h, &overlays, &sections, None, None, None);
     }
@@ -546,7 +756,7 @@ impl UrpState {
 
         let size = self.window.inner_size();
         let dest = dest_rect((size.width, size.height));
-        let cursor = if self.cursor_visible {
+        let cursor = if self.cursor_visible && !self.pointer_over_bar() {
             self.cursor
                 .as_ref()
                 .and_then(|sprite| sprite.draw_at(self.pointer, dest, (w, h)))
@@ -569,8 +779,20 @@ impl UrpState {
             );
         }
 
-        self.renderer
-            .render_urp(&[], w, h, &[], &sections, cursor.as_ref(), None, Some(dest));
+        let bar = self
+            .topbar
+            .render(size.width, self.window.scale_factor(), &mut sections);
+        let overlays: Vec<OverlayParams<'_>> = bar.iter().map(BarImage::overlay).collect();
+        self.renderer.render_urp(
+            &[],
+            w,
+            h,
+            &overlays,
+            &sections,
+            cursor.as_ref(),
+            None,
+            Some(dest),
+        );
     }
 }
 
@@ -742,7 +964,8 @@ impl AppHandler {
             pointer: (0.0, 0.0),
             cursor: None,
             cursor_visible: true,
-            fullscreen: window_mode == UrpWindowMode::Fullscreen,
+            // Set from the window once the compositor confirms full screen (sync_fullscreen).
+            fullscreen: false,
             secure_desktop: false,
             storage_enabled: settings.redirections.storage,
             spool_entries: Vec::new(),
@@ -756,13 +979,18 @@ impl AppHandler {
             clipboard_suppress,
             webcam_allowed: settings.redirections.webcam,
             smartcard_allowed: settings.redirections.smartcard,
+            topbar: TopBar::default(),
+            fullscreen_target: window_mode == UrpWindowMode::Fullscreen,
+            restore: None,
+            os_cursor_visible: true,
         };
         self.urp = Some(Box::new(state));
         self.register_window(wid, WindowKind::Urp);
         while self.keys_rx.try_recv().is_ok() {}
         self.processing_events.store(true, Ordering::Relaxed);
-        if let Some(ref state) = self.urp {
-            state.window.set_cursor_visible(false);
+        if let Some(ref mut state) = self.urp {
+            state.sync_fullscreen();
+            state.refresh_pointer();
             state.window.set_visible(true);
             if window_mode == UrpWindowMode::Minimized {
                 state.window.set_minimized(true);
@@ -790,6 +1018,7 @@ impl AppHandler {
             let Some(ref mut state) = self.urp else {
                 return;
             };
+            state.sync_fullscreen();
             state.drain_keys();
             while let Ok(event) = state.events_rx.try_recv() {
                 match handle_urp_event(state, event) {
@@ -958,6 +1187,17 @@ impl AppHandler {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restored_size_is_two_thirds_of_the_monitor() {
+        let restored = restored_size(winit::dpi::PhysicalSize::new(1920, 1080));
+        assert_eq!(restored, Some(winit::dpi::PhysicalSize::new(1280, 720)));
+    }
+
+    #[test]
+    fn restored_size_needs_a_monitor_with_a_size() {
+        assert_eq!(restored_size(winit::dpi::PhysicalSize::new(0, 1080)), None);
+    }
 
     #[test]
     fn dest_rect_is_always_the_full_window() {
