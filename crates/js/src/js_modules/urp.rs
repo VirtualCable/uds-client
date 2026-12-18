@@ -42,6 +42,9 @@ struct JsUrpSettings {
     #[zeroize(skip)]
     pub server: String,
     pub port: Option<u16>,
+    /// Local UDP relay port when tunneled; absent uses the agent's offer.
+    #[zeroize(skip)]
+    pub udp_port: Option<u16>,
     /// Broker ticket (48 alphanumeric chars, verbatim — the pq wire
     /// mapping is raw UTF-8; SHA-384 is only the standalone/lab mode).
     pub ticket: String,
@@ -73,6 +76,7 @@ impl Default for JsUrpSettings {
         JsUrpSettings {
             server: String::new(),
             port: Some(DEFAULT_PORT),
+            udp_port: None,
             ticket: String::new(),
             shared_secret: Vec::new(),
             user: None,
@@ -126,6 +130,7 @@ impl JsUrpSettings {
         Ok(UrpSettings {
             server: self.server.clone(),
             port: self.port.unwrap_or(DEFAULT_PORT),
+            udp_port: self.udp_port,
             ticket,
             key,
             user: self.user.clone(),
@@ -261,6 +266,7 @@ mod tests {
             URP.start({{
                 server: "broker-vm",
                 port: 14434,
+                udp_port: 50123,
                 ticket: "{VALID_TICKET}",
                 shared_secret: {VALID_SECRET_JS},
                 user: "dkmaster",
@@ -282,6 +288,7 @@ mod tests {
             Ok(GuiMessage::ConnectUrp(settings)) => {
                 assert_eq!(settings.server, "broker-vm");
                 assert_eq!(settings.port, 14434);
+                assert_eq!(settings.udp_port, Some(50123));
                 assert_eq!(settings.user.as_deref(), Some("dkmaster"));
                 assert_eq!(settings.password.as_deref(), Some("s3cret"));
                 assert_eq!(settings.domain.as_deref(), Some("LAB"));
@@ -408,7 +415,9 @@ mod tests {
         let script = format!(
             r#"URP.start({{ server: "h", ticket: "{VALID_TICKET}", shared_secret: {VALID_SECRET_JS}, user: "u" }});"#
         );
-        exec_script(&mut ctx, &script).await.map_err(|e| anyhow::anyhow!(e))?;
+        exec_script(&mut ctx, &script)
+            .await
+            .map_err(|e| anyhow::anyhow!(e))?;
         match messages_rx.try_recv() {
             Ok(GuiMessage::ConnectUrp(settings)) => {
                 assert_eq!(settings.user.as_deref(), Some("u"));

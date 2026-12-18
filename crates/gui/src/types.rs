@@ -81,6 +81,8 @@ pub struct UrpSettings {
     pub server: String,
     /// Server port (default 14433).
     pub port: u16,
+    /// Local UDP relay port when tunneled; `None` uses the agent's offer.
+    pub udp_port: Option<u16>,
     /// Wire ticket (broker ticket string, UTF-8 NUL-padded to 48 bytes).
     pub ticket: [u8; 48],
     /// Session PSK (shared secret of the script's KEM envelope).

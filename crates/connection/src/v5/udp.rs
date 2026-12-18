@@ -446,4 +446,101 @@ mod tests {
 
         stop.trigger();
     }
+
+    #[tokio::test]
+    async fn test_two_ephemeral_relays_have_independent_ports_and_traffic() {
+        async fn spawn_server(key: [u8; 32], uppercase: bool) -> (SocketAddr, Trigger) {
+            let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+            let addr = socket.local_addr().unwrap();
+            let stop = Trigger::new();
+            tokio::spawn({
+                let stop = stop.clone();
+                async move {
+                    let (mut inbound, mut outbound) = server_crypts(&key);
+                    let token = [0x42u8; TOKEN_LENGTH];
+                    let mut buf = [0u8; RECV_BUFFER_SIZE];
+                    loop {
+                        tokio::select! {
+                            _ = stop.wait_async() => break,
+                            res = socket.recv_from(&mut buf) => {
+                                let (len, peer) = res.unwrap();
+                                let payload = inbound.decrypt(&token, &buf[..len]).unwrap().unwrap();
+                                let reply: Vec<u8> = if uppercase {
+                                    payload.iter().map(u8::to_ascii_uppercase).collect()
+                                } else {
+                                    payload.iter().map(u8::to_ascii_lowercase).collect()
+                                };
+                                let datagram = outbound.encrypt(&token, &reply).unwrap();
+                                socket.send_to(&datagram, peer).await.unwrap();
+                            }
+                        }
+                    }
+                }
+            });
+            (addr, stop)
+        }
+
+        log::setup_logging("debug", log::LogType::Test);
+        let (addr_a, stop_a) = spawn_server([1u8; 32], true).await;
+        let (addr_b, stop_b) = spawn_server([2u8; 32], false).await;
+        let token = [0x42u8; TOKEN_LENGTH];
+        let stop_a_relay = Trigger::new();
+        let stop_b_relay = Trigger::new();
+        let relay_a = UdpRelay::start(
+            0,
+            false,
+            &addr_a.ip().to_string(),
+            addr_a.port(),
+            token,
+            DatagramCrypt::new(&SharedSecret::new([1u8; 32])),
+            DatagramCrypt::new(&SharedSecret::new([1u8; 32])),
+            stop_a_relay,
+        )
+        .await
+        .unwrap();
+        let relay_b = UdpRelay::start(
+            0,
+            false,
+            &addr_b.ip().to_string(),
+            addr_b.port(),
+            token,
+            DatagramCrypt::new(&SharedSecret::new([2u8; 32])),
+            DatagramCrypt::new(&SharedSecret::new([2u8; 32])),
+            stop_b_relay,
+        )
+        .await
+        .unwrap();
+
+        assert_ne!(relay_a.local_addr(), relay_b.local_addr());
+
+        let client_a = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let client_b = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        client_a
+            .send_to(b"MiXeD", relay_a.local_addr())
+            .await
+            .unwrap();
+        client_b
+            .send_to(b"MiXeD", relay_b.local_addr())
+            .await
+            .unwrap();
+        let mut buf_a = [0u8; RECV_BUFFER_SIZE];
+        let mut buf_b = [0u8; RECV_BUFFER_SIZE];
+        let len_a =
+            tokio::time::timeout(std::time::Duration::from_secs(5), client_a.recv(&mut buf_a))
+                .await
+                .unwrap()
+                .unwrap();
+        let len_b =
+            tokio::time::timeout(std::time::Duration::from_secs(5), client_b.recv(&mut buf_b))
+                .await
+                .unwrap()
+                .unwrap();
+        assert_eq!(&buf_a[..len_a], b"MIXED");
+        assert_eq!(&buf_b[..len_b], b"mixed");
+
+        drop(relay_a);
+        drop(relay_b);
+        stop_a.trigger();
+        stop_b.trigger();
+    }
 }
