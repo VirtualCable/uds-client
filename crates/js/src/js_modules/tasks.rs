@@ -65,6 +65,10 @@ struct TunnelParams {
 }
 
 impl TunnelParams {
+    fn local_udp_port(&self, tcp_listener_port: u16) -> u16 {
+        self.udp_port.unwrap_or(tcp_listener_port)
+    }
+
     fn to_connect_info(&self) -> anyhow::Result<TunnelConnectInfo> {
         Ok(TunnelConnectInfo {
             addr: self.addr.clone(),
@@ -122,14 +126,16 @@ async fn start_tunel_fn(
 
     let port = connection::start_tunnel(tunnel_info)
         .await
-        .map(JsValue::from)
         .map_err(|e| JsError::from_native(JsNativeError::error().with_message(format!("{}", e))))?;
+
+    let udp_port = params.local_udp_port(port);
 
     // Re-borrow the context to create the result object
     let result = {
         let mut ctx_borrow = ctx.borrow_mut();
         ObjectInitializer::new(*ctx_borrow)
             .property(js_string!("port"), port, Attribute::READONLY)
+            .property(js_string!("udp_port"), udp_port, Attribute::READONLY)
             .build()
     };
 
@@ -274,6 +280,27 @@ mod tests {
         let info = p.to_connect_info().unwrap();
         assert!(info.use_udp);
         assert_eq!(info.udp_port, Some(13389));
+    }
+
+    #[test]
+    fn tunnel_params_local_udp_port_defaults_to_the_tcp_listener() {
+        let p = TunnelParams {
+            ticket: "A".repeat(48),
+            use_udp: Some(true),
+            ..Default::default()
+        };
+        assert_eq!(p.local_udp_port(50123), 50123);
+    }
+
+    #[test]
+    fn tunnel_params_local_udp_port_keeps_an_explicit_override() {
+        let p = TunnelParams {
+            ticket: "A".repeat(48),
+            use_udp: Some(true),
+            udp_port: Some(13389),
+            ..Default::default()
+        };
+        assert_eq!(p.local_udp_port(50123), 13389);
     }
 
     #[test]

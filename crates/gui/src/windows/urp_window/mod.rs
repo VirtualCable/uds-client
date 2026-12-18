@@ -674,6 +674,7 @@ impl AppHandler {
 
         let config = uds_rp::client::ClientConfig {
             addr,
+            udp_port: settings.udp_port,
             ticket: settings.ticket,
             key: settings.key,
             audio: settings.redirections.audio,

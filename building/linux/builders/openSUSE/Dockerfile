@@ -1,7 +1,7 @@
 FROM opensuse/leap:15.6
 
 RUN zypper refresh && zypper install -y \
-    curl gcc gcc-c++ make pkgconf cmake ninja git nasm\
+    curl gcc gcc-c++ gcc13 gcc13-c++ make pkgconf cmake ninja git nasm\
     libopenssl-devel Mesa-libGL-devel glu-devel \
     libXft-devel libXext-devel libXinerama-devel \
     libXcursor-devel libXfixes-devel \
@@ -15,6 +15,8 @@ RUN zypper refresh && zypper install -y \
     && zypper clean -a
 
 ENV FREERDP_ROOT="/usr/local"
+# Leap 15.6 ships GCC 7.5, too old for the AVX2 intrinsics in the vendored opus 1.6 (opusic-sys).
+ENV CC="/usr/bin/gcc-13" CXX="/usr/bin/g++-13" AR="/usr/bin/gcc-ar-13"
 # cmake 4 rejects the vendored opus cmake_minimum_required without the policy floor
 ENV CMAKE_POLICY_VERSION_MINIMUM="3.5"
 
