@@ -875,7 +875,7 @@ dependencies = [
 [[package]]
 name = "channels"
 version = "1.0.0"
-source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#dd16ec5b6e79ebe2ace4befc311adf00ffe39337"
+source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#11f11d3ac0b3d09beada94e787848527b5ec2bd8"
 dependencies = [
  "anyhow",
  "client",
@@ -954,7 +954,7 @@ dependencies = [
 [[package]]
 name = "client"
 version = "1.0.0"
-source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#dd16ec5b6e79ebe2ace4befc311adf00ffe39337"
+source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#11f11d3ac0b3d09beada94e787848527b5ec2bd8"
 dependencies = [
  "anyhow",
  "codec",
@@ -1047,7 +1047,7 @@ dependencies = [
 [[package]]
 name = "codec"
 version = "1.0.0"
-source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#dd16ec5b6e79ebe2ace4befc311adf00ffe39337"
+source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#11f11d3ac0b3d09beada94e787848527b5ec2bd8"
 dependencies = [
  "anyhow",
  "libloading 0.9.1",
@@ -4859,7 +4859,7 @@ dependencies = [
 [[package]]
 name = "protocol"
 version = "1.0.0"
-source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#dd16ec5b6e79ebe2ace4befc311adf00ffe39337"
+source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#11f11d3ac0b3d09beada94e787848527b5ec2bd8"
 dependencies = [
  "aes-gcm",
  "hkdf",
@@ -5753,7 +5753,7 @@ dependencies = [
 [[package]]
 name = "server"
 version = "1.0.0"
-source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#dd16ec5b6e79ebe2ace4befc311adf00ffe39337"
+source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#11f11d3ac0b3d09beada94e787848527b5ec2bd8"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5777,7 +5777,7 @@ dependencies = [
 [[package]]
 name = "server-config"
 version = "1.0.0"
-source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#dd16ec5b6e79ebe2ace4befc311adf00ffe39337"
+source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#11f11d3ac0b3d09beada94e787848527b5ec2bd8"
 dependencies = [
  "anyhow",
  "getrandom 0.4.3",
@@ -6601,7 +6601,7 @@ dependencies = [
 [[package]]
 name = "transport"
 version = "1.0.0"
-source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#dd16ec5b6e79ebe2ace4befc311adf00ffe39337"
+source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#11f11d3ac0b3d09beada94e787848527b5ec2bd8"
 dependencies = [
  "async-trait",
  "getrandom 0.4.3",
@@ -6666,7 +6666,7 @@ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 [[package]]
 name = "uds-rp"
 version = "1.0.0"
-source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#dd16ec5b6e79ebe2ace4befc311adf00ffe39337"
+source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#11f11d3ac0b3d09beada94e787848527b5ec2bd8"
 dependencies = [
  "client",
  "codec",
@@ -6678,7 +6678,7 @@ dependencies = [
 [[package]]
 name = "udsscard-proto"
 version = "1.0.0"
-source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#dd16ec5b6e79ebe2ace4befc311adf00ffe39337"
+source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#11f11d3ac0b3d09beada94e787848527b5ec2bd8"
 
 [[package]]
 name = "unicase"
@@ -6819,7 +6819,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 [[package]]
 name = "vpx-sys"
 version = "1.0.0"
-source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#dd16ec5b6e79ebe2ace4befc311adf00ffe39337"
+source = "git+https://github.com/VirtualCable/uds-remote-protocol.git?branch=master#11f11d3ac0b3d09beada94e787848527b5ec2bd8"
 dependencies = [
  "pkg-config",
  "vcpkg",
